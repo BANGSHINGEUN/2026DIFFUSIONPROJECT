@@ -1,0 +1,15 @@
+section1 A w=0: 1.3 s trajectories, mean P(c|x) final 0.5596
+section1 A w=1: 1.2 s trajectories, mean P(c|x) final 0.9955
+section1 A w=2: 1.0 s trajectories, mean P(c|x) final 1.0000
+section1 A w=4: 0.8 s trajectories, mean P(c|x) final 1.0000
+section1 A w=6: 1.3 s trajectories, mean P(c|x) final 1.0000
+section1 A w=8: 0.8 s trajectories, mean P(c|x) final 1.0000
+section1 B w=0: 1.1 s trajectories, mean P(c|x) final 0.5456
+section1 B w=1: 1.0 s trajectories, mean P(c|x) final 0.9907
+section1 B w=2: 1.0 s trajectories, mean P(c|x) final 1.0000
+section1 B w=4: 1.0 s trajectories, mean P(c|x) final 1.0000
+section1 B w=6: 0.9 s trajectories, mean P(c|x) final 1.0000
+section1 B w=8: 0.9 s trajectories, mean P(c|x) final 1.0000
+total 30.9 s
+wrote data/manifest.json
+total 0.0 s

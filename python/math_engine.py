@@ -282,21 +282,28 @@ def class_fields(x, t, ds, want_D=False, cull=True, margin=DEFAULT_MARGIN, chunk
     return out
 
 
+def _log_post_pair(f, ds):
+    """(log P(A|x), log P(B|x)) via the log-odds d = log(pi_A p_A) - log(pi_B p_B).
+
+    Using the difference avoids the absolute rounding error of the large-magnitude log-sum-exp
+    (|log p| ~ 1e3 off the data at small t), so P(A) + P(B) = 1 holds to rounding.
+    """
+    d = (ds.log_prior['A'] + f['logpA']) - (ds.log_prior['B'] + f['logpB'])
+    return -np.logaddexp(0.0, -d), -np.logaddexp(0.0, d)
+
+
 def log_posterior(f, ds, c):
     """log P(c|x) from class fields (stable)."""
-    la = ds.log_prior['A'] + f['logpA']
-    lb = ds.log_prior['B'] + f['logpB']
-    lse = np.logaddexp(la, lb)
-    return (la if c == 'A' else lb) - lse
+    lA, lB = _log_post_pair(f, ds)
+    return lA if c == 'A' else lB
 
 
 def unconditional_from_classes(f, ds):
     """log p_u, s_u (and D_u) from the class fields via posteriors."""
-    la = ds.log_prior['A'] + f['logpA']
-    lb = ds.log_prior['B'] + f['logpB']
-    lse = np.logaddexp(la, lb)
-    PA = np.exp(la - lse)
-    PB = np.exp(lb - lse)
+    lse = np.logaddexp(ds.log_prior['A'] + f['logpA'], ds.log_prior['B'] + f['logpB'])
+    lA, lB = _log_post_pair(f, ds)
+    PA = np.exp(lA)
+    PB = np.exp(lB)
     out = {'logp': lse, 's': PA[:, None] * f['sA'] + PB[:, None] * f['sB']}
     if 'DA' in f:
         out['D'] = PA * f['DA'] + PB * f['DB']
