@@ -107,6 +107,52 @@ def _comparable(ds):
     return json.loads(json.dumps(ds))
 
 
+# The committed file was exported on one platform; re-exporting elsewhere can differ in the last
+# ulp because libm (log inside RandomState.randn, cos/sin) and LAPACK (eigvalsh) are not
+# bit-identical across systems. Nudging every randn/cos/sin result by up to +-2 ulp moves each
+# array by < 7e-16 relative to its largest entry, so 1e-14 leaves a > 15x margin while any real
+# change of the data is many orders of magnitude larger.
+CHECK_RTOL = 1e-14
+
+
+def compare_datasets(a, b, rtol=CHECK_RTOL, path='$'):
+    """Compare two exported datasets (as loaded from JSON).
+
+    Strings, booleans, integers, keys and shapes must be identical. Each float array (or scalar)
+    must agree normwise: max|a - b| <= rtol * max(max|a|, max|b|). Returns the largest normwise
+    relative difference found; raises AssertionError naming the first field that does not match.
+    """
+    if isinstance(a, dict) or isinstance(b, dict):
+        if not (isinstance(a, dict) and isinstance(b, dict)) or set(a) != set(b):
+            raise AssertionError(f'{path}: keys differ')
+        return max([compare_datasets(a[k], b[k], rtol, f'{path}.{k}') for k in sorted(a)], default=0.0)
+    if isinstance(a, (str, bool, type(None))) or isinstance(b, (str, bool, type(None))):
+        if type(a) is not type(b) or a != b:
+            raise AssertionError(f'{path}: {a!r} != {b!r}')
+        return 0.0
+    if isinstance(a, list) and a and isinstance(a[0], (dict, str)):
+        if not isinstance(b, list) or len(a) != len(b):
+            raise AssertionError(f'{path}: lengths differ')
+        return max(compare_datasets(x, y, rtol, f'{path}[{i}]') for i, (x, y) in enumerate(zip(a, b)))
+    x, y = np.asarray(a), np.asarray(b)
+    if x.shape != y.shape:
+        raise AssertionError(f'{path}: shape {x.shape} != {y.shape}')
+    if x.dtype.kind in 'iub' or y.dtype.kind in 'iub':
+        if x.dtype.kind != y.dtype.kind or not np.array_equal(x, y):
+            raise AssertionError(f'{path}: integer values differ')
+        return 0.0
+    if x.dtype.kind != 'f' or y.dtype.kind != 'f':
+        raise AssertionError(f'{path}: unexpected value types {x.dtype}, {y.dtype}')
+    if x.size == 0:
+        return 0.0
+    scale = max(np.max(np.abs(x)), np.max(np.abs(y)))
+    diff = np.max(np.abs(x - y))
+    rel = 0.0 if diff == 0 else float(diff / scale)
+    if not rel <= rtol:
+        raise AssertionError(f'{path}: normwise relative difference {rel:.3e} > {rtol:.0e}')
+    return rel
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--out', default=DEFAULT_OUT)
@@ -118,10 +164,17 @@ def main():
     if args.check:
         with open(args.out) as f:
             old = json.load(f)
-        if _comparable(ds) != old:
-            print(f'MISMATCH: {args.out} differs from a fresh export')
+        fresh = _comparable(ds)
+        if fresh == old:
+            print(f'OK: {args.out} matches a fresh export bit for bit')
+            return
+        try:
+            rel = compare_datasets(fresh, old)
+        except AssertionError as e:
+            print(f'MISMATCH: {args.out} differs from a fresh export: {e}')
             sys.exit(1)
-        print(f'OK: {args.out} matches a fresh export')
+        print(f'OK: {args.out} matches a fresh export within platform round-off '
+              f'(max normwise relative difference {rel:.2e} <= {CHECK_RTOL:.0e})')
         return
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     with open(args.out, 'w') as f:

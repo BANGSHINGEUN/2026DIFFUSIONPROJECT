@@ -39,7 +39,10 @@ class TestManifest(unittest.TestCase):
                 meta = load(e['meta'])
                 self.assertEqual(meta['sha256'], e['sha256'])
                 self.assertEqual((meta['cls'], meta['w']), (c, w))
-                np.testing.assert_array_equal(meta['sigmas'], sampler.edm_schedule())
+                # meta records the exact levels used. edm_schedule() calls pow, which can differ by
+                # 1 ulp across platforms (np.power vs libm pow already disagree in 5 of 128 levels
+                # on the exporting machine), so allow a few ulp here.
+                np.testing.assert_allclose(meta['sigmas'], sampler.edm_schedule(), rtol=1e-15, atol=0)
                 self.assertEqual(len(meta['meanPosterior']), 129)
 
     def test_relative_urls(self):

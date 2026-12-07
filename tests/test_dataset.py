@@ -76,9 +76,10 @@ class TestUpstreamParity(unittest.TestCase):
             self.assertEqual(len(up.phi), 1016)
             self.assertTrue(np.array_equal(up.mu, self.port['mu'][sel]))
             self.assertTrue(np.array_equal(up.Sigma, self.port['Sigma'][sel]))
-            # json weights equal upstream per-class normalization exactly
-            w = np.asarray(json.loads(_read(GMM_JSON))['classes'][c]['weights'])
-            self.assertTrue(np.array_equal(w, up.phi))
+            # The committed json weights equal upstream's per-class normalization. The json may have
+            # been exported on another platform, so allow last-ulp libm differences (see CHECK_RTOL).
+            w = json.loads(_read(GMM_JSON))['classes'][c]['weights']
+            generate_dataset.compare_datasets(w, up.phi.tolist(), path=f'weights[{c}]')
 
     def test_upstream_combined_prior(self):
         up = self.gt('AB', device='cpu')
@@ -92,8 +93,34 @@ class TestGmmJson(unittest.TestCase):
         cls.d = json.loads(_read(GMM_JSON))
 
     def test_matches_fresh_export(self):
+        """A fresh export equals the committed file (bit for bit on the exporting platform,
+        within CHECK_RTOL normwise elsewhere)."""
         fresh = json.loads(json.dumps(generate_dataset.build_dataset()))
-        self.assertEqual(fresh, self.d)
+        rel = generate_dataset.compare_datasets(fresh, self.d)
+        self.assertLessEqual(rel, generate_dataset.CHECK_RTOL)
+
+    def test_compare_detects_real_changes(self):
+        cmp = generate_dataset.compare_datasets
+        base = json.loads(json.dumps(self.d))
+        self.assertEqual(cmp(base, self.d), 0.0)
+        for mutate in (
+            lambda d: d['classes']['A']['means'][500].__setitem__(1, d['classes']['A']['means'][500][1] + 1e-12),
+            lambda d: d['classes']['B']['covariances'][7][0].__setitem__(1, d['classes']['B']['covariances'][7][0][1] * (1 + 1e-9)),
+            lambda d: d['classes']['A']['weights'].pop(),
+            lambda d: d['classes']['B']['depth'].__setitem__(3, d['classes']['B']['depth'][3] + 1),
+            lambda d: d['provenance'].__setitem__('commit', 'x'),
+            lambda d: d.__setitem__('classPriors', {'A': 0.5, 'B': 0.5, 'C': 0.0}),
+            lambda d: d.__setitem__('upstreamCombinedPriorA', d['upstreamCombinedPriorA'] * (1 + 1e-13)),
+        ):
+            changed = json.loads(json.dumps(self.d))
+            mutate(changed)
+            with self.assertRaises(AssertionError):
+                cmp(changed, self.d)
+        # last-ulp noise is accepted
+        noisy = json.loads(json.dumps(self.d))
+        m = noisy['classes']['A']['means']
+        m[10][0] = float(np.nextafter(m[10][0], np.inf))
+        self.assertLessEqual(cmp(noisy, self.d), 1e-15)
 
     def test_validation_passes(self):
         generate_dataset.validate_dataset(self.d)
@@ -127,8 +154,10 @@ class TestGmmJson(unittest.TestCase):
             self.assertEqual(counts.tolist(), [8 * 2 ** k for k in range(7)])  # 127 branches x 8
 
     def test_symmetrization_is_roundoff_only(self):
+        # Same-machine comparison (fresh export vs raw port); committed-vs-fresh is test_matches_fresh_export.
         raw = gt_upstream.gt_components()['Sigma']
-        S = np.concatenate([np.asarray(self.d['classes'][c]['covariances']) for c in 'AB'])
+        fresh = generate_dataset.build_dataset()
+        S = np.concatenate([np.asarray(fresh['classes'][c]['covariances']) for c in 'AB'])
         self.assertLessEqual(np.max(np.abs(S - raw) / np.abs(raw).max(axis=(1, 2))[:, None, None]), 1e-15)
 
 

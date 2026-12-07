@@ -27,9 +27,13 @@ The site has three sections:
 
 ## Viewing the site locally
 
+From the repository root, run
+
 ```bash
-python3 -m http.server 8000     # from the repository root, then open http://localhost:8000/
+python3 -m http.server 8000
 ```
+
+and open http://localhost:8000/.
 
 The page loads modules and binary assets with `fetch()`, so open it over HTTP rather than `file://`. Every URL is relative, and D3 and KaTeX are vendored under `vendor/`, so no CDN is needed.
 
@@ -43,15 +47,33 @@ The page loads modules and binary assets with `fetch()`, so open it over HTTP ra
 
 ## Reproducing
 
+Run these from the repository root. They carry no inline `#` comments because zsh, the macOS default shell, does not treat `#` as a comment when you type commands interactively.
+
 ```bash
 python3 -m pip install -r requirements.txt
-python3 python/generate_dataset.py               # data/gmm.json (--check verifies the committed file)
-python3 python/benchmark.py                      # validation/benchmark.json
-python3 python/precompute.py all --workers 4     # contours + section 1 + manifest (resumable; ~46 s here)
-python3 -m unittest -v                           # 43 Python tests
-node tests/parity.mjs                            # JS engine vs Python engine
-node tests/browser_smoke.mjs                     # headless browser checks + screenshots in validation/figures/
+python3 python/generate_dataset.py --check
+python3 python/benchmark.py
+python3 python/precompute.py all --workers 4
+python3 -m unittest -v
+node tests/parity.mjs
+node tests/browser_smoke.mjs
 ```
+
+1. Install the dependencies.
+2. Verify the committed `data/gmm.json` against a fresh export. Drop `--check` to rewrite it.
+3. Benchmark: writes `validation/benchmark.json`.
+4. Contours, Section 1 and the manifest. This step is resumable and takes about 46 s here.
+5. 44 Python tests.
+6. JS engine vs Python engine.
+7. Headless browser checks, with screenshots in `validation/figures/`.
+
+**Other platforms.** The committed data were generated on Linux x86-64 (Python 3.13, NumPy 2.5.3). libm (`log` inside `RandomState.randn`, `cos`, `sin`, `pow`) and LAPACK are not bit-identical across systems, so a fresh export elsewhere can differ in the last ulp.
+- Checks that compare *committed* files with values recomputed on another machine therefore allow round-off:
+  - `generate_dataset.py --check` and `test_matches_fresh_export`: max |Δ| ≤ 1e-14 · max |value| per array. Even after every `randn`/`cos`/`sin` result is nudged by up to ±2 ulp, the measured difference stays below 7e-16.
+  - The stored σ levels: rtol 1e-15.
+  - Re-integrated trajectories: Float32 rounding. Injecting 1e-15 relative noise into every score evaluation moves the states by at most 9e-12 relative.
+- Comparisons on the same machine stay bit-exact: the port vs the unmodified upstream `gt()`, and the state-0 particles.
+- The full suite and parity also pass under Python 3.11.18 with NumPy 1.26.4, SciPy 1.13.1 and contourpy 1.3.0 (on Linux). They have not been run on macOS from here.
 
 `browser_smoke.mjs` uses puppeteer if Node can resolve it, and otherwise Playwright. In this cloud environment puppeteer is not installed in the repository, so it ran with the preinstalled Playwright Chromium.
 
@@ -73,7 +95,7 @@ Deviations from the spec or the implementation plan, with reasons:
 - **Balanced class prior.** P(A) = P(B) = 0.5, as the spec requires. Upstream `gt('AB')` normalizes the raw weights over both classes, which gives P(A) = 0.4770 (recorded as `upstreamCombinedPriorA` in `data/gmm.json`).
 - **Float64 parameters and exact categorical sampling.** Upstream stores float32 buffers and samples components through a 64K lookup table. We keep float64 and use `Generator.choice` over the normalized weights, then a closed-form 2×2 Cholesky factor.
 - **Covariance symmetrization.** Each exported covariance is replaced by (Σ + Σᵀ)/2. This changes entries by round-off only: at most 1e-15 relative, as tested.
-- **Upstream parity without torch.** torch is not installed here, so the plan's optional CPU-torch parity check was replaced. `tests/test_dataset.py` instead executes the *unmodified* upstream `gt()` source, taken from `third_party/edm2/toy_example.py` via the AST, with stand-ins for `torch.device`, `dnnlib.EasyDict` and `GaussianMixture`. The port is bit-for-bit identical (`phi`, `mu`, `Sigma`, and the per-class normalized weights).
+- **Upstream parity without torch.** torch is not installed here, so the plan's optional CPU-torch parity check was replaced. `tests/test_dataset.py` instead executes the *unmodified* upstream `gt()` source, taken from `third_party/edm2/toy_example.py` via the AST, with stand-ins for `torch.device`, `dnnlib.EasyDict` and `GaussianMixture`. On the same machine, the port is bit-for-bit identical (`phi`, `mu`, `Sigma`). The weights in the committed `data/gmm.json` match upstream's per-class normalization exactly on the exporting machine, and within 1e-14 (normwise) on other platforms. See *Other platforms* above.
 - **Evaluator formulation.** Quadratic forms are expanded around each spatial chunk's centre, so a chunk costs two small matrix products and one `exp`.
   - Results agree with a plain difference-form reference to ≤ 1e-10. Observed: ≤ 2.4e-12 absolute in log p, and ≤ 1e-11 relative in score and D at σ = 0.
   - Consequently, trajectories computed with different worker partitions agree to round-off (≤ 1e-9, tested), not bit for bit.

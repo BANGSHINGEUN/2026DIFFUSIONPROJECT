@@ -153,3 +153,41 @@ The full suite, `python3 -m unittest discover -s tests`, ran **34 tests, OK, in 
 
 - Phase 3 (Section 2: tilt vs actual, JS divergence; includes `validate.py` with the 128/256/512 solver convergence check), Phase 4 (Section 3), Phase 5 (integration, README results, deployment).
 - Optional spec items not done: a direct-sample reference inset, and custom w.
+
+## 2026-12-07: Cross-platform test tolerances (for running on the owner's Mac)
+
+**Done**
+
+- The owner's first local run (macOS, zsh) failed because my suggested commands had inline `#` comments. Interactive zsh passed them as arguments, so `git checkout` never ran. This was not a code problem. The README command blocks no longer have inline comments.
+- **Problem:** three checks compared files committed from this Linux machine with values recomputed locally, bit for bit:
+  - `generate_dataset.py --check`;
+  - `test_matches_fresh_export` (plus the json weights in `test_per_class_identical`);
+  - the stored σ levels in `test_files_and_hashes`.
+
+  libm and LAPACK differ across platforms in the last ulp. Even on this machine, `np.power` (SIMD) and libm `pow` disagree by 1 ulp in 5 of the 128 EDM levels.
+- **Fix:**
+  - New `generate_dataset.compare_datasets`: keys, strings, integers and shapes must be exact, and float arrays must agree to ≤ 1e-14 · max|value|. `--check` reports "bit for bit" or the max difference.
+  - Stored σ levels: rtol 1e-15.
+  - `test_symmetrization_is_roundoff_only` now compares a fresh export with the raw port on the same machine.
+  - Comparisons on the same machine stay bit-exact: port vs unmodified upstream `gt()`, and the state-0 particles.
+  - New test `test_compare_detects_real_changes`: a 1e-12 shift in a mean, a 1e-9 relative change in a covariance, a dropped weight, a depth change, string/key changes and a 1e-13 change in a scalar are all rejected, while a 1-ulp change is accepted.
+
+**Verified (this session)**
+
+- **Size of platform round-off:**
+  - Nudging every `randn`/`cos`/`sin` output by a random ±1–2 ulp (20 trials each) moves the exported arrays by at most 6.3e-16 normwise, against the 1e-14 tolerance.
+  - Injecting 1e-15 relative noise into every score evaluation changes the re-integrated Section 1 states by at most 8.9e-12 relative. The test tolerance is 1.2e-7; the current max |re − st|/tol is 0.49 with and without the noise.
+- **Default environment (Python 3.13.18, NumPy 2.5.3):**
+  - `python3 -m unittest`: **44 tests OK**;
+  - `generate_dataset.py --check`: bit for bit.
+- **The owner's versions (Python 3.11.18, NumPy 1.26.4, SciPy 1.13.1, contourpy 1.3.0, matplotlib 3.9.2, in a venv on Linux):**
+  - **44 tests OK** (30.3 s);
+  - `--check`: bit for bit;
+  - `node tests/parity.mjs`: ALL PASS. Worst errors: log p 1.16e-10, vectors 1.10e-11, posterior 1.73e-13, residual 1.96e-15.
+- `--check` on a copy with a 1-ulp change: OK (1.91e-17). On a copy with a 1e-9 covariance change: MISMATCH, exit 1.
+
+**Not verified**
+
+- Nothing was run on macOS from here. The owner's local run is the real test.
+
+**Remaining:** unchanged (Phase 3–5).
