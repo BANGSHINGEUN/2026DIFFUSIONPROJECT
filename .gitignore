@@ -1,0 +1,22 @@
+# Copyrighted reference material — never commit
+*.pdf
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Node / browser tooling
+node_modules/
+package-lock.json
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Scratch and temporary outputs
+scratch/
+tmp/
+*.tmp

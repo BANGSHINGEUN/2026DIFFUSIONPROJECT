@@ -1,0 +1,6 @@
+# Offline numerical computation and validation (CPU only).
+# Versions verified locally on 2026-12-07: numpy 1.26.4, scipy 1.13.1, matplotlib 3.9.2 (contourpy 1.3.0), Python 3.11.7.
+# Record the versions actually used for the published assets in validation/results.json.
+numpy>=1.26
+scipy>=1.13
+matplotlib>=3.8
