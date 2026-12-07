@@ -84,3 +84,15 @@ The full suite, `python3 -m unittest discover -s tests`, ran **34 tests, OK, in 
 - Phase 1 spec item "initial Section 1 data for class A, presets 0, 1, 4": not done. It was scoped out of this run, per the plan's Phase 1 list.
 - Phases 2–5.
 - Solver 128 vs 256/512 convergence on the tree's marginals: this belongs to `validate.py`, Phase 3.
+
+## 2026-12-07 — Phase 1 re-verification from a fresh clone
+
+- **Fresh clone:** cloned the pushed branch (head `993ff6c`) into a scratch directory and ran the README commands there.
+  - `generate_dataset.py --check`: OK.
+  - Unit tests: **34 tests OK** (30.9 s).
+  - `benchmark.py --out <scratch>`: same decision as the committed run. N_stat = 50,000, frame stride 2, projected total **9.1 min** (committed run: 9.2 min).
+  - Rejection acceptance rates were identical (same seeds).
+  - Serial trajectory cost varied between runs: 4.04 vs 2.98 ms per particle. Pool(4) was stable: 0.55–0.74 vs 0.56–0.76 ms.
+  - The clone's working tree stayed clean.
+- **Fix:** running a single module, e.g. `python3 -m unittest tests.test_dataset`, failed with `ModuleNotFoundError: _common` because `tests/` was not a package. Added `tests/__init__.py`.
+  - Now `python3 -m unittest tests.test_dataset` (9 OK), `python3 -m unittest tests.test_sampler.TestHeunClosedForm` (3 OK), `python3 -m unittest discover -s tests` (34 OK) and `python3 -m unittest` (34 OK) all pass.
