@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Classifier-Free Guidance: From Score Fields to Sampling Distributions</title>
+<link rel="stylesheet" href="vendor/katex@0.16.47/katex.min.css">
+<link rel="stylesheet" href="style.css">
+<script defer src="vendor/katex@0.16.47/katex.min.js"></script>
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<header class="masthead">
+  <h1>Classifier-Free Guidance: From Score Fields to Sampling Distributions</h1>
+  <p class="lede">An interactive essay with exact scores of a two-class Gaussian mixture. There are no neural networks: every particle, arrow and number on this page is computed from the mixture itself.</p>
+  <blockquote class="key">Guidance specifies a score field at each time, not the distribution that sampling ends at.</blockquote>
+  <p id="load-status" class="status">Loading data…</p>
+</header>
+
+<main>
+<section id="setup" class="prose">
+  <h2>Setup</h2>
+  <p><strong>Data.</strong> We use the fractal "tree" distribution of Karras et al. (2024, Appendix C). It has two classes, <span class="tex">A</span> and <span class="tex">B</span>, each a mixture of 1,016 anisotropic Gaussians (127 branches × 8 components). The parameters come from a NumPy port of NVIDIA's <code>gt()</code> (seed 2), and the class prior is balanced, <span class="tex">P(A)=P(B)=\tfrac12</span>. The shaded regions in the plots are the numerically computed 99% highest-density regions of each class at <span class="tex">\sigma=0</span>: the target class in orange, the other class in grey.</p>
+  <p><strong>Exact scores.</strong> Heat diffusion with noise variance <span class="tex">t=\sigma^2</span> keeps every class a Gaussian mixture, so its score is available in closed form:</p>
+  <div class="texd">p_t(x\mid c)=\sum_i \pi_i^c\,\mathcal N\!\left(x;\mu_i^c,\Sigma_i^c+tI\right),</div>
+  <div class="texd">s_c(x,t)=\nabla_x\log p_t(x\mid c)=\sum_i r_i(x)\,(\Sigma_i^c+tI)^{-1}(\mu_i^c-x),</div>
+  <p>where <span class="tex">r_i</span> are the component responsibilities. The unconditional density is <span class="tex">p_t(x)=\tfrac12p_t(x\mid A)+\tfrac12p_t(x\mid B)</span>, with score <span class="tex">s_u</span>.</p>
+  <p><strong>Classifier-free guidance.</strong> CFG extrapolates from the unconditional score through the conditional one:</p>
+  <div class="texd">s_{\mathrm{CFG}}=s_u+w\,(s_c-s_u)=s_c+(w-1)\,G,\qquad G=s_c-s_u=\nabla_x\log p_t(c\mid x).</div>
+  <p>Here <span class="tex">w=0</span> is unconditional, <span class="tex">w=1</span> is conditional (no extra guidance), and <span class="tex">w&gt;1</span> extrapolates. Samples are produced by the probability-flow ODE <span class="tex">dx/d\sigma=-\sigma\,s_{\mathrm{CFG}}(x,\sigma^2;w)</span>, integrated from <span class="tex">\sigma_{\max}=5</span> to <span class="tex">0</span>. It uses the EDM schedule (128 noise levels down to <span class="tex">\sigma_{\min}=0.002</span>) with Heun steps, and an Euler step for the final step to <span class="tex">\sigma=0</span>.</p>
+</section>
+
+<section id="s1" class="explorer" data-ready="loading">
+  <div class="prose">
+    <h2>1. How does CFG work?</h2>
+    <p>Both panels start from the same 1,024 points, drawn exactly from <span class="tex">p_T(x\mid c)</span> at <span class="tex">\sigma_{\max}=5</span>. The left panel follows the conditional field (<span class="tex">w=1</span>); the right panel follows CFG with the selected <span class="tex">w</span>. Every frame is a stored solver state. Changing <span class="tex">w</span> switches to that preset's own trajectories at the same state; nothing is interpolated between presets.</p>
+  </div>
+
+  <div class="controls" role="toolbar" aria-label="Section 1 controls">
+    <div class="group" role="group" aria-label="Guidance strength w">
+      <span class="glabel">Guidance <span class="tex">w</span></span>
+      <button class="s1-wbtn" data-w="0">0</button><button class="s1-wbtn" data-w="1">1</button><button class="s1-wbtn" data-w="2">2</button><button class="s1-wbtn" data-w="4">4</button><button class="s1-wbtn" data-w="6">6</button><button class="s1-wbtn" data-w="8">8</button>
+    </div>
+    <div class="group" role="group" aria-label="Target class">
+      <span class="glabel">Target class</span>
+      <button class="s1-cbtn" data-c="A">A</button><button class="s1-cbtn" data-c="B">B</button>
+    </div>
+    <div class="group" role="group" aria-label="Vector overlays">
+      <span class="glabel">Arrows</span>
+      <button class="s1-ovbtn" data-ov="cond"><span class="sw" style="background:#299765"></span>Conditional <span class="tex">s_c</span></button>
+      <button class="s1-ovbtn" data-ov="uncond"><span class="sw" style="background:#CB6255"></span>Unconditional <span class="tex">s_u</span></button>
+      <button class="s1-ovbtn" data-ov="guid"><span class="sw" style="background:#397FC5"></span>Guidance <span class="tex">G</span></button>
+      <button class="s1-ovbtn" data-ov="cfg"><span class="sw" style="background:#9865C4"></span>CFG <span class="tex">s_c+(w-1)G</span></button>
+    </div>
+  </div>
+
+  <div class="s1-panels">
+    <figure class="s1-panel" data-panel="left">
+      <figcaption>Without extra guidance (<span class="tex">w=1</span>) · mean <span class="tex">P_t(c\mid x)</span> = <span class="s1-mp">–</span><span hidden class="s1-w"></span></figcaption>
+      <div class="stack"><canvas class="bg"></canvas><canvas class="pts"></canvas><canvas class="ov" aria-label="Left panel: click a particle or point to inspect"></canvas></div>
+    </figure>
+    <figure class="s1-panel" data-panel="right">
+      <figcaption>With guidance (<span class="tex">w</span> = <span class="s1-w">–</span>) · mean <span class="tex">P_t(c\mid x)</span> = <span class="s1-mp">–</span></figcaption>
+      <div class="stack"><canvas class="bg"></canvas><canvas class="pts"></canvas><canvas class="ov" aria-label="Right panel: click a particle or point to inspect"></canvas></div>
+    </figure>
+    <p class="s1-loading" hidden>Loading trajectories…</p>
+  </div>
+
+  <div class="transport">
+    <button class="s1-play">Play</button>
+    <button class="s1-reset">Reset</button>
+    <input class="s1-slider" type="range" min="0" max="128" step="1" value="0" aria-label="Solver state">
+    <button class="s1-final">Final</button>
+    <button class="s1-trails" aria-pressed="true">Trails</button>
+    <button class="s1-zoom">Zoom: auto</button>
+  </div>
+  <p class="readout">
+    state <b class="s1-step">0 / 128</b> · <span class="tex">\sigma</span> = <b class="s1-sigma">5</b> · <span class="tex">t=\sigma^2</span> = <b class="s1-t">25</b> · target class <b class="s1-cls">A</b> ·
+    arrow scale <span class="tex">\kappa</span> = <b class="s1-kappa">–</b> (data units per unit score) · clipped arrows: <b class="s1-clipped">0</b>
+    <span class="s1-sigma0-note" hidden>· At <span class="tex">\sigma=0</span> the ODE velocity <span class="tex">-\sigma s_{\mathrm{CFG}}</span> is zero even though the score is not.</span>
+  </p>
+  <p class="legend">
+    Dots: particles (neutral). Faint lines: trails of 150 fixed particles. Arrows: exact vectors at the current positions and <span class="tex">\sigma</span> for 24 fixed particles, plus the selected one (thicker). In each frame every arrow is drawn as <span class="tex">\kappa(\sigma)\,v</span>, with one <span class="tex">\kappa</span> for all fields and both panels. It is set so that the median conditional arrow in the left panel spans 5% of the auto-zoom view. A bar across an arrow near its head means it was clipped at 2.5× that length; raw values are in the inspector. Arrows point toward increasing log density, which is the direction particles move as <span class="tex">\sigma</span> decreases.
+  </p>
+
+  <div class="s1-inspector">
+    <h3>Inspector <button class="s1-clear">Clear selection</button></h3>
+    <p class="s1-insp-empty">Click a particle (within 8 px) or any point in either panel.</p>
+    <div class="s1-insp-body" hidden>
+      <p>Showing <span class="s1-insp-what"></span>. Particle IDs are shared, but the same ID generally sits at different positions in the two panels. To compare the fields at one location, click an empty point instead.</p>
+      <div class="s1-insp-cols">
+        <div class="s1-insp-col" data-panel="left">
+          <h4>Left panel, <span class="tex">w</span> = <span class="s1-i-w"></span></h4>
+          <p>position <span class="s1-i-pos"></span> · <span class="tex">P_t(c\mid x)</span> = <span class="s1-i-post"></span></p>
+          <table><thead><tr><th>raw vector</th><th>x</th><th>y</th><th>|v|</th><th>arrow κ|v|</th></tr></thead><tbody></tbody></table>
+          <p class="small">identity residual <span class="tex">\lVert s_u+w(s_c-s_u)-(s_c+(w-1)G)\rVert</span> = <span class="s1-i-res"></span></p>
+          <p class="small s1-i-disp"></p>
+          <div class="minirow"><canvas class="s1-mini"></canvas><p class="small">Tip to tail: <span style="color:#299765">s<sub>c</sub></span> + <span style="color:#397FC5">(w−1)G</span> = <span style="color:#9865C4">s<sub>CFG</sub></span> (scaled to fit).</p></div>
+        </div>
+        <div class="s1-insp-col" data-panel="right">
+          <h4>Right panel, <span class="tex">w</span> = <span class="s1-i-w"></span></h4>
+          <p>position <span class="s1-i-pos"></span> · <span class="tex">P_t(c\mid x)</span> = <span class="s1-i-post"></span></p>
+          <table><thead><tr><th>raw vector</th><th>x</th><th>y</th><th>|v|</th><th>arrow κ|v|</th></tr></thead><tbody></tbody></table>
+          <p class="small">identity residual <span class="tex">\lVert s_u+w(s_c-s_u)-(s_c+(w-1)G)\rVert</span> = <span class="s1-i-res"></span></p>
+          <p class="small s1-i-disp"></p>
+          <div class="minirow"><canvas class="s1-mini"></canvas><p class="small">Tip to tail: <span style="color:#299765">s<sub>c</sub></span> + <span style="color:#397FC5">(w−1)G</span> = <span style="color:#9865C4">s<sub>CFG</sub></span> (scaled to fit).</p></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="prose">
+    <p><strong>Takeaway.</strong> Guidance changes the sampling direction by extrapolating from the unconditional score through the conditional one, and this can change how probability mass is allocated among the branches. The readout above each panel tracks the mean class posterior <span class="tex">\mathbb E[P_t(c\mid x)]</span> over the particles. These are exact scores, so the outlier removal that Karras et al. observed with <em>learned</em> models is not guaranteed here. Nothing on this page imposes mode dropping or a monotone loss of diversity.</p>
+  </div>
+</section>
+
+<section id="next" class="prose">
+  <h2>2. What distribution does CFG actually sample? · 3. Does CFG satisfy the Fokker–Planck equation?</h2>
+  <p class="status">These sections are under construction. Their data have not been computed yet.</p>
+</section>
+</main>
+
+<footer class="prose small">
+  <p>Dataset geometry adapted from NVIDIA's EDM2 <code>toy_example.py</code> (commit 4bf8162, © 2024 NVIDIA CORPORATION &amp; AFFILIATES, CC BY-NC-SA 4.0); see <a href="NOTICE.md">NOTICE</a>. Paper: T. Karras et al., <em>Guiding a Diffusion Model with a Bad Version of Itself</em>, NeurIPS 2024. Libraries: KaTeX (MIT), D3 (ISC), vendored under <code>vendor/</code>. This site is licensed under <a href="LICENSE">CC BY-NC-SA 4.0</a>.</p>
+</footer>
+</body>
+</html>

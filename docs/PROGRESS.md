@@ -96,3 +96,60 @@ The full suite, `python3 -m unittest discover -s tests`, ran **34 tests, OK, in 
   - The clone's working tree stayed clean.
 - **Fix:** running a single module, e.g. `python3 -m unittest tests.test_dataset`, failed with `ModuleNotFoundError: _common` because `tests/` was not a package. Added `tests/__init__.py`.
   - Now `python3 -m unittest tests.test_dataset` (9 OK), `python3 -m unittest tests.test_sampler.TestHeunClosedForm` (3 OK), `python3 -m unittest discover -s tests` (34 OK) and `python3 -m unittest` (34 OK) all pass.
+
+## 2026-12-07 — Phase 2: Section 1 Integrated Sampling Explorer
+
+**Done**
+
+- **Precompute** (`python/precompute.py all --workers 4`, **46.4 s** total). Each (class, w) is a resumable job; a job is skipped when its sha256 verifies.
+  - **Trajectories:** for each class, 1,024 common initial points drawn exactly from p_T(x|c) at σ = 5 (seeds 202612071 / 202612072).
+  - All 129 solver states are stored for w ∈ {0, 1, 2, 4, 6, 8}: Float32 little-endian `[state, particle, xy]`, 1.06 MB per (class, w).
+  - Each job's metadata stores the exact σ and E[P_t(c|x)] per state.
+  - **Contours:** 99% HDR at σ = 0 on a 2033 × 2133 grid (h = 0.0015).
+    - A: log level −1.8549, 2 loops; B: log level −1.8870, 1 loop.
+    - Mass inside 0.990000; captured mass 1.00000000.
+    - Halving the grid resolution changes the level by 1.4e-3 (A) and 2.7e-4 (B) relative.
+    - Douglas–Peucker with tolerance h/2 reduces about 22.7k vertices to about 900 per class.
+  - `data/` total: 13.25 MB.
+- **Site:**
+  - Files: `index.html`, `style.css`, `.nojekyll`, and `js/{math,data,state,colors,render,section1,main}.js`.
+  - KaTeX 0.16.47 and D3 7.9.0 are vendored from npm.
+  - Section 1 has two synchronized panels (left w = 1, right w = preset), contours (target orange, other grey) and trails of 150 fixed particles.
+  - Four independent arrow overlays are computed live in `js/math.js` at 24 fixed particles plus the selected one, with one κ(σ) per frame and clip markers.
+  - Controls: play / reset / final / scrubber, auto or fixed zoom, class A/B, the inspector, and a tip-to-tail mini-diagram.
+- **Engine change:** posteriors now come from log-odds, in both Python and JS (see README Deviations). The Section 1 data were regenerated afterwards.
+
+**Verified (run in this session)**
+
+- **Python:** `python3 -m unittest` ran **43 tests, OK** (32.2 s). The 9 new Section 1 data tests check:
+  - sha256 hashes, relative URLs and subsets;
+  - that the common state 0 is identical across presets;
+  - that the stored states are solver states: re-integrating 32 particles for (A,4), (B,8), (A,0) and (B,1) matches within 1 ulp (max |Δ| 9.3e-7 at |x| ≈ 20, and 5.7e-8 at σ = 0);
+  - the mean posterior (to 1e-5);
+  - the contour level on an independent, offset grid with h = 0.004 (mass 0.99 ± 0.003).
+- **JS–Python parity:** `node tests/parity.mjs`: **ALL PASS** over 1,760 (point, σ) pairs × 2 classes × 6 presets. Worst errors: log p 1.16e-10, vectors 1.10e-11 relative, posterior 1.73e-13, identity residual 1.96e-15 relative.
+- **Browser:** `node tests/browser_smoke.mjs`: **21/21** checks pass (Playwright, Chromium 158). Puppeteer is not resolvable from the repo.
+  - w = 1: the right panel's bg, pts and ov layers and its positions are identical to the left at states 0, 64 and 128.
+  - Overlay toggles leave the particle layers and positions unchanged.
+  - κ does not depend on w or the toggles.
+  - Preset switching keeps the state index; state 0 is shared and the trajectories differ.
+  - In the inspector, the identity residual is 4.97e-16 (1.65e-16 relative).
+  - The selection persists while scrubbing, and clicking an empty point selects a shared coordinate.
+  - The zoom toggle works, Play advances, Final reaches σ = 0, and class B loads.
+  - At 390 px width there is no horizontal overflow.
+  - No console errors, page errors or failed requests.
+- **Screenshots** were inspected: both classes, w = 1 and 4, states 0, 90 and 128, plus the page top and the narrow layout. One fix came out of this: the first display equation overflowed the text column and was split into two lines.
+- **Observed values:** E[P_0(c|x)] at the final state.
+
+  | w | A | B |
+  |---|---|---|
+  | 0 | 0.5596 | 0.5456 |
+  | 1 | 0.9955 | 0.9907 |
+  | 2, 4, 6, 8 | 1.0000 | 1.0000 |
+
+  In the screenshots, the w = 4 final states leave the class trunk near the shared root (where the classes overlap) largely unpopulated. This is a visual observation; it has not been quantified yet. Section 2 will measure it against the tilted density.
+
+**Remaining**
+
+- Phase 3 (Section 2: tilt vs actual, JS divergence; includes `validate.py` with the 128/256/512 solver convergence check), Phase 4 (Section 3), Phase 5 (integration, README results, deployment).
+- Optional spec items not done: a direct-sample reference inset, and custom w.

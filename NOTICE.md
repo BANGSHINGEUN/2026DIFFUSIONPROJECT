@@ -20,3 +20,10 @@ The adapted material is shared under the same licence (CC BY-NC-SA 4.0), for non
 ## Paper
 
 T. Karras, M. Aittala, T. Kynkäänniemi, J. Lehtinen, T. Aila, S. Laine. *Guiding a Diffusion Model with a Bad Version of Itself.* NeurIPS 2024. arXiv:2406.02507. The dataset construction follows its Appendix C.
+
+## Vendored libraries
+
+- **KaTeX 0.16.47:** © 2013–2020 Khan Academy and other contributors. MIT licence: `vendor/katex@0.16.47/LICENSE`.
+- **D3 7.9.0:** © 2010–2023 Mike Bostock. ISC licence: `vendor/d3@7.9.0/LICENSE`.
+
+These are unmodified copies; provenance and tarball hashes are in `vendor/README.md`.

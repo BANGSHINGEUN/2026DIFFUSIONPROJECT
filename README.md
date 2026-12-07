@@ -4,7 +4,14 @@ An interactive scientific visual essay about classifier-free guidance (CFG). It 
 
 > Guidance specifies a score field at each time, not the distribution that sampling ends at.
 
-**Status:** Phase 1 (mathematical engine, dataset, unit tests, benchmark) is complete. No site UI or section assets exist yet. See [`docs/PROGRESS.md`](docs/PROGRESS.md).
+**Status:**
+
+- **Phase 1** (mathematical engine, dataset, unit tests, benchmark): complete.
+- **Phase 2** (Section 1, the integrated sampling explorer): complete.
+- **Sections 2 and 3:** not built yet.
+- **Deployment:** the site has not been deployed.
+
+See [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
 The site has three sections:
 
@@ -18,20 +25,46 @@ The site has three sections:
 - [Implementation plan](docs/IMPLEMENTATION_PLAN.md).
 - [Reference notes](docs/REFERENCE_NOTES.md), which condense the paper, the lecture and the upstream code.
 
-## Reproducing Phase 1
+## Viewing the site locally
+
+```bash
+python3 -m http.server 8000     # from the repository root, then open http://localhost:8000/
+```
+
+The page loads modules and binary assets with `fetch()`, so open it over HTTP rather than `file://`. Every URL is relative, and D3 and KaTeX are vendored under `vendor/`, so no CDN is needed.
+
+**Section 1 in five steps:**
+
+1. Press **Play** with w = 4. The cloud of noise becomes the tree.
+2. Turn on the **Guidance** and **CFG** arrows.
+3. Scrub to state 90 (σ ≈ 0.054). Compare the panels with the mean class posterior above each one.
+4. Press **Final**. Click a particle to inspect its vectors.
+5. Switch to w = 1: the two panels become identical.
+
+## Reproducing
 
 ```bash
 python3 -m pip install -r requirements.txt
-python3 python/generate_dataset.py            # writes data/gmm.json (--check verifies the committed file)
-python3 -m unittest discover -s tests -v      # 34 tests
-python3 python/benchmark.py                   # writes validation/benchmark.json
+python3 python/generate_dataset.py               # data/gmm.json (--check verifies the committed file)
+python3 python/benchmark.py                      # validation/benchmark.json
+python3 python/precompute.py all --workers 4     # contours + section 1 + manifest (resumable; ~46 s here)
+python3 -m unittest -v                           # 43 Python tests
+node tests/parity.mjs                            # JS engine vs Python engine
+node tests/browser_smoke.mjs                     # headless browser checks + screenshots in validation/figures/
 ```
 
-| Phase 1 output | Size |
-|---|---|
-| `data/gmm.json` (2 × 1016 components, float64, provenance) | 425,908 bytes; `data/` total 420 KB |
+`browser_smoke.mjs` uses puppeteer if Node can resolve it, and otherwise Playwright. In this cloud environment puppeteer is not installed in the repository, so it ran with the preinstalled Playwright Chromium.
 
-Versions used for the committed Phase 1 outputs: Python 3.13.18, NumPy 2.5.3 (OpenBLAS 0.3.34), SciPy 1.18.1, on a 4-core x86_64 Linux cloud container.
+| Asset | Size |
+|---|---|
+| `data/gmm.json`: 2 × 1016 components, float64, with provenance | 0.43 MB |
+| `data/section1/`: 2 classes × 6 presets × 129 states × 1024 particles, Float32, plus JSON metadata | 12.8 MB (1.06 MB per binary) |
+| `data/contours.json`: 99% HDR loops at σ = 0 | 0.04 MB |
+| `data/` total | **13.25 MB** |
+| `vendor/`: KaTeX 0.16.47 and D3 7.9.0 | 1.66 MB |
+| `validation/figures/`: browser-test screenshots | 3.87 MB |
+
+Versions used for the committed outputs: Python 3.13.18, NumPy 2.5.3 (OpenBLAS 0.3.34), SciPy 1.18.1, contourpy 1.4.0, Node 22.23.5, and Chromium 158 through Playwright. The machine was a 4-core x86_64 Linux cloud container.
 
 ## Deviations
 
@@ -46,6 +79,16 @@ Deviations from the spec or the implementation plan, with reasons:
   - Consequently, trajectories computed with different worker partitions agree to round-off (≤ 1e-9, tested), not bit for bit.
 - **Bounded culling.** A component is skipped for a chunk only if π_i N_i(x)/p(x) < e⁻⁵⁰ is guaranteed on the chunk's bounding box. Culled and unculled results agree to ≤ 1e-11 (tested at σ ∈ {0, 0.002, 0.01, 0.03}).
 - **Final solver step.** The last step to σ = 0 is Euler, as in upstream. On a single Gaussian whose narrowest axis has sd 0.003, it deviates from the exact flow by the known O(σ_min²/λ) amount (tested).
+
+- **Posteriors from log-odds.** Both engines compute P(A|x) and P(B|x) from d = log(π_A p_A) − log(π_B p_B), not as exp(log(π_c p_c) − log p_u).
+  - The latter loses about 1e-13 absolute where |log p| ≈ 10³ (off the data at small σ). That made P(A) + P(B) drift from 1, giving the CFG identity residual 1.3e-12 relative. With log-odds it is 2e-15.
+  - Section 1 data were regenerated after this change.
+- **Section 1 arrow scale.** For each frame and class, κ(σ) is chosen so that the median ‖s_c‖ of the 24 arrow particles in the left (w = 1) panel is drawn at 5% of the auto-zoom diameter, 2·(1.7 + 3σ).
+  - κ depends only on σ and the class, not on w, the toggles or the zoom mode.
+  - Arrows longer than 2.5× that length are clipped and marked with a bar, and the clipped count is shown.
+- **Section 1 identity residual.** The inspector computes s_CFG = s_u + w(s_c − s_u) (lecture form, with the direct difference) and compares it with s_c + (w − 1)G, where G is the stable P(c̄|x)(s_c − s_c̄). The two are computed along different code paths, so the residual is not zero by construction.
+- **KaTeX 0.16.47.** This is the latest 0.16.x on npm on 2026-12-07; the plan allows any 0.16.x. Both libraries come from npm tarballs, because jsDelivr is blocked here (see `vendor/README.md`).
+- **Browser test driver.** The plan prefers puppeteer with Chrome for Testing. puppeteer is not a repository dependency, so the test ran on Playwright. The test supports both.
 
 ## Licence and attribution
 
